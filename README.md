@@ -1,22 +1,68 @@
-# ToggleMaster — PosTech DevOps, Tech Challenge Fase 3
+# ToggleMaster — PosTech DevOps, Tech Challenge Fase 4
 
-A DevOps Solutions Inc., aprovou a arquitetura de microsserviços da fase 2.
+Fase 4: **Observabilidade Total e Resposta Ativa**. Este repositório parte da base da
+[fase 3](https://github.com/stefersonpatake/postech-fase-3) (5 microsserviços, Terraform, CI com
+DevSecOps, EKS + ArgoCD) e adiciona monitoramento, instrumentação, APM, alertas e self-healing.
 
-### Relatos
-- Desenvolvedores rodando `kubectl apply` em suas máquinas locais, gerando conflitos de versão;
-- Credenciais em arquivos de texto sem segurança;
-- Vulnerabilidades de bibliotecas em produção;
-- Ambiente de homologação levou dias para ser recriado à mão na AWS.
+### O problema
 
-### O que este desafio entrega
+O `evaluation-service` passou a falhar silenciosamente. O HPA escalou os pods para compensar e o
+consumo de recursos disparou. A equipe levou 6 horas para ser avisada pelos usuários e mais 4 horas
+para achar a causa raiz nos logs espalhados pelos pods.
 
-| Requisito | Onde está |
+### O que entra de novo na fase 4
+
+Legenda: ✅ pronto no repositório · 🚧 em andamento · ⏳ a fazer
+
+| Requisito do enunciado | Como | Onde | Status |
+|---|---|---|---|
+| **1. Prometheus, Loki e Grafana** via Helm no GitOps | Applications ArgoCD (app-of-apps) no namespace `monitoring` | [`gitops/apps/observability/`](gitops/apps/observability/) | ✅ (falta validar no cluster) |
+| **1. Dashboard customizado**: recursos do cluster, taxa de requisições, logs em tempo real | Dashboard "ToggleMaster: visão geral", versionado como ConfigMap | [`dashboards/togglemaster-overview.json`](gitops/apps/observability/dashboards/togglemaster-overview.json) | ✅ (req/s depende do item 3) |
+| **2. OTel Collector** como peça central de métricas, logs e traces | Agent (DaemonSet: logs dos pods → Loki) e gateway (Deployment: OTLP dos serviços → Prometheus, Loki e APM) | [`applications/otel-collector-*.yaml`](gitops/apps/observability/applications/) | ✅ (exporter do APM no item 3) |
+| **3. Instrumentação** dos 5 serviços com bibliotecas OpenTelemetry | Go: SDK + `otelhttp`; Python: `opentelemetry-instrument` (Flask, requests, psycopg2, redis, boto3) | código de cada serviço | ⏳ |
+| **3. APM**: trace distribuído do `evaluation-service` e service map dos 5 serviços | Gateway OTel exporta os traces para o APM | `otel-collector-gateway.yaml` | ⏳ |
+| **4. Alerta inteligente** (ex.: 5xx do `auth-service` > 5%) | Regra no Grafana sobre as métricas de spans (spanmetrics) | GitOps | ⏳ |
+| **4. Incidente** no PagerDuty/OpsGenie e **ChatOps** (Slack/Discord/Teams) | Contact points do Grafana | GitOps | ⏳ |
+| **4. Self-healing** | Webhook do alerta → GitHub Action → `kubectl rollout restart` | `.github/workflows/` | ⏳ |
+
+Mudanças na base herdada da fase 3:
+- Node group de **3 para 4 nós** t3.medium (máx. 5): a stack de observabilidade soma ~13 pods e a
+  t3.medium aceita 17 pods por nó.
+- ArgoCD, SonarCloud e o script de sincronização do GitHub apontam para este repositório.
+
+## Observabilidade (fase 4)
+
+```
+                       ┌──────────────── namespace monitoring ────────────────┐
+ 5 serviços ──OTLP──►  │ otel-collector-gateway ─┬─ traces ─► spanmetrics ─► Prometheus
+ (SDK OpenTelemetry)   │                         ├─ traces ─────────────────► APM
+                       │                         ├─ métricas ───────────────► Prometheus
+                       │                         └─ logs ───────────────────► Loki
+ stdout dos pods ───►  │ otel-collector-agent (DaemonSet) ─── logs ─────────► Loki
+ kubelet, cAdvisor,    │                                                      │
+ kube-state-metrics ─► │ ──────────────────── scrape ───────────────────────► Prometheus
+                       └──────────────────────────────────────────────────────┘
+ Grafana lê Prometheus + Loki: dashboard e regra de alerta.
+ Alerta ─► PagerDuty/OpsGenie · Slack/Discord · webhook ─► GitHub Action ─► kubectl rollout restart
+```
+
+Acesso ao Grafana:
+
+```bash
+kubectl -n monitoring port-forward svc/kube-prometheus-stack-grafana 3000:80   # http://localhost:3000
+```
+
+Detalhes da stack em [`gitops/apps/observability/README.md`](gitops/apps/observability/README.md).
+
+## Base herdada da fase 3
+
+| Requisito (fase 3) | Onde está |
 |---|---|
 | **IaC (Terraform)**: VPC, EKS, 3 RDS, ElastiCache, DynamoDB, SQS, 5 ECR; 2 buckets S3 com `use_lockfile=true` e criptografados | [`terraform/`](terraform/) |
 | **CI & DevSecOps (GitHub)**: build, testes, lint, SCA, SAST, scan de imagem, push no ECR; bloqueio em vulnerabilidade crítica | [`.github/workflows/`](.github/workflows/) |
 | **GitOps**: manifestos Kubernetes separados, ArgoCD com sync automático, CI atualizando a tag da imagem | [`gitops/`](gitops/), [`terraform/platform/`](terraform/platform/) |
 
-## Arquitetura
+### Arquitetura
 
 ```
                  Desenvolvedor
@@ -32,7 +78,7 @@ A DevOps Solutions Inc., aprovou a arquitetura de microsserviços da fase 2.
   ┌──────────────────────── AWS (Terraform) ───────────────────────────┐
   │  VPC: 2 subnets públicas (ALB, NAT) + 2 privadas                   │
   │                                                                    │
-  │  Internet ─► ALB ─► EKS (3 nós, subnets privadas)                  │
+  │  Internet ─► ALB ─► EKS (4 nós, subnets privadas)                  │
   │                      ├─ auth-service ───────► RDS PostgreSQL       │
   │                      ├─ flag-service ───────► RDS PostgreSQL       │
   │                      ├─ targeting-service ──► RDS PostgreSQL       │
@@ -45,7 +91,7 @@ A DevOps Solutions Inc., aprovou a arquitetura de microsserviços da fase 2.
   └────────────────────────────────────────────────────────────────────┘
 ```
 
-## Pipeline de cada microsserviço
+### Pipeline de cada microsserviço
 
 ```
 Build & Unit Test ─┐
@@ -70,7 +116,7 @@ interrompe o pipeline; a imagem não é publicada. O pipeline roda em todo Pull 
 ## Estrutura
 
 ```
-Fase3/
+postech-fase-4/
 ├── auth-service/  evaluation-service/                    # Go
 ├── flag-service/  targeting-service/  analytics-service/ # Python (Flask)
 ├── terraform/
@@ -79,6 +125,7 @@ Fase3/
 │   ├── infra/         # camada 1: rede, cluster, dados, mensageria, repositórios, segredos
 │   └── platform/      # camada 2: ALB Controller, External Secrets, ArgoCD (Helm)
 ├── gitops/apps/<serviço>/   # manifestos Kustomize; a tag da imagem fica em kustomization.yaml
+├── gitops/apps/observability/   # fase 4: Prometheus, Grafana, Loki, OTel Collector, dashboard
 ├── .github/workflows/       # _ci-go.yml, _ci-python.yml, <serviço>.yml, sonarcloud.yml
 └── scripts/                 # subir/derrubar ambiente, bootstrap e testes
 ```
@@ -128,3 +175,6 @@ Desenvolvimento local, sem AWS: `docker compose up --build`.
 | Segredos | Senhas geradas pelo Terraform → Secrets Manager → External Secrets Operator. Nada sensível no Git |
 | GitOps | Pasta `gitops/` no monorepo, Kustomize, ArgoCD `ApplicationSet` (uma Application por pasta) com auto-sync, prune e self-heal |
 | Entrada | Um único ALB para os 5 serviços, com roteamento e reescrita por caminho |
+| Observabilidade no GitOps (fase 4) | A pasta `gitops/apps/observability/` é pega pelo mesmo ApplicationSet e cria as Applications Helm (app-of-apps); nada muda no Terraform |
+| OTel Collector (fase 4) | Agent em DaemonSet para logs e gateway com 1 réplica para OTLP; 1 réplica para o spanmetrics não duplicar séries |
+| Armazenamento (fase 4) | Sem EBS CSI driver no cluster: Prometheus e Loki em emptyDir, retenção de 3 dias (ambiente de demonstração) |
