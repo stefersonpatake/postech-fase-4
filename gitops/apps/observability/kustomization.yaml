@@ -1,0 +1,34 @@
+# Observabilidade (fase 4) no padrão app-of-apps.
+# O ApplicationSet da fase 3 (gitops/apps/*) já transforma esta pasta numa
+# Application "observability"; ela, por sua vez, cria as Applications Helm abaixo
+# no namespace argocd. Nenhum arquivo da fase 3 precisa mudar.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Sem "namespace:" de propósito: as Applications precisam ficar em argocd e o
+# dashboard em monitoring. Cada manifesto declara o próprio namespace.
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: togglemaster-observability
+
+resources:
+  - namespace.yaml
+  - applications/kube-prometheus-stack.yaml
+  - applications/loki.yaml
+  - applications/otel-collector-agent.yaml
+  - applications/otel-collector-gateway.yaml
+
+# Dashboard como ConfigMap: o sidecar do Grafana carrega todo ConfigMap com o
+# label grafana_dashboard=1. Editar o JSON no Git = dashboard atualizado.
+configMapGenerator:
+  - name: togglemaster-dashboard
+    namespace: monitoring
+    files:
+      - dashboards/togglemaster-overview.json
+    options:
+      disableNameSuffixHash: true
+      labels:
+        grafana_dashboard: "1"
+      annotations:
+        grafana_folder: ToggleMaster

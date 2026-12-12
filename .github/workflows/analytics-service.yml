@@ -1,0 +1,32 @@
+name: analytics-service
+
+on:
+  pull_request:
+    paths:
+      - "analytics-service/**"
+      - ".github/workflows/analytics-service.yml"
+      - ".github/workflows/_ci-python.yml"
+  push:
+    branches: [main]
+    paths:
+      - "analytics-service/**"
+      - ".github/workflows/analytics-service.yml"
+      - ".github/workflows/_ci-python.yml"
+
+  # Execução manual: republica a imagem e atualiza o GitOps (ex.: após recriar o ambiente).
+  workflow_dispatch:
+
+# Um novo commit no mesmo PR cancela a execução anterior; na main as execuções não são canceladas.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: write # o job de GitOps faz commit da nova tag em gitops/
+
+jobs:
+  ci:
+    uses: ./.github/workflows/_ci-python.yml
+    with:
+      service: analytics-service
+    secrets: inherit

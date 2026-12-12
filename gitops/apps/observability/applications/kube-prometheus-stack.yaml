@@ -1,0 +1,91 @@
+# Prometheus + Alertmanager + Grafana + kube-state-metrics + node-exporter.
+# Fonte das métricas de recursos do cluster (cAdvisor/kubelet, kube-state-metrics)
+# e destino das métricas que o OTel Collector envia por remote write.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kube-prometheus-stack
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  source:
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: kube-prometheus-stack
+    # SUPOSIÇÃO: última versão confirmada em 12/2026. Conferir com
+    # "helm search repo prometheus-community/kube-prometheus-stack".
+    targetRevision: 94.2.0
+    helm:
+      valuesObject:
+        # EKS gerenciado: control plane não é acessível para scrape.
+        kubeControllerManager: { enabled: false }
+        kubeScheduler: { enabled: false }
+        kubeEtcd: { enabled: false }
+        kubeProxy: { enabled: false }
+
+        prometheus:
+          prometheusSpec:
+            # Recebe as métricas do OTel Collector (exporter prometheusremotewrite).
+            enableRemoteWriteReceiver: true
+            # Descobre ServiceMonitors/PodMonitors/Rules de qualquer release,
+            # não só os criados por este chart.
+            serviceMonitorSelectorNilUsesHelmValues: false
+            podMonitorSelectorNilUsesHelmValues: false
+            ruleSelectorNilUsesHelmValues: false
+            retention: 3d
+            # SUPOSIÇÃO: sem EBS CSI driver no cluster, dados em emptyDir
+            # (perdidos se o pod reiniciar). Aceitável para a demo.
+            resources:
+              requests: { cpu: 200m, memory: 512Mi }
+              limits: { memory: 1536Mi }
+
+        alertmanager:
+          alertmanagerSpec:
+            resources:
+              requests: { cpu: 20m, memory: 64Mi }
+              limits: { memory: 128Mi }
+
+        grafana:
+          # SUPOSIÇÃO: senha padrão só para a demo. Trocar por um ExternalSecret
+          # (admin.existingSecret) antes de expor o Grafana.
+          adminPassword: prom-operator
+          resources:
+            requests: { cpu: 50m, memory: 192Mi }
+            limits: { memory: 384Mi }
+          sidecar:
+            dashboards:
+              enabled: true
+              label: grafana_dashboard
+              labelValue: "1"
+              searchNamespace: ALL
+              folderAnnotation: grafana_folder
+              provider:
+                foldersFromFilesStructure: true
+          additionalDataSources:
+            - name: Loki
+              uid: loki
+              type: loki
+              access: proxy
+              url: http://loki.monitoring.svc.cluster.local:3100
+              jsonData:
+                maxLines: 1000
+
+        prometheusOperator:
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 256Mi }
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      # Os CRDs do prometheus-operator passam do limite de 256 KB da anotação
+      # last-applied-configuration; com server-side apply o problema some.
+      - ServerSideApply=true

@@ -1,0 +1,90 @@
+# OTel Collector "gateway": Deployment com 1 réplica. Ponto único OTLP para as
+# aplicações instrumentadas (OTEL_EXPORTER_OTLP_ENDPOINT=
+# http://otel-collector-gateway-opentelemetry-collector.monitoring:4317).
+#   traces  -> spanmetrics (taxa/erros/latência por serviço) [+ APM na próxima etapa]
+#   metrics -> Prometheus (remote write)
+#   logs    -> Loki (OTLP)
+# Uma réplica só de propósito: o spanmetrics precisa ver todos os spans de um
+# serviço no mesmo processo para não gerar séries duplicadas.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: otel-collector-gateway
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  source:
+    repoURL: https://open-telemetry.github.io/opentelemetry-helm-charts
+    chart: opentelemetry-collector
+    targetRevision: 0.148.0
+    helm:
+      valuesObject:
+        mode: deployment
+        replicaCount: 1
+        image:
+          repository: otel/opentelemetry-collector-contrib
+        presets:
+          kubernetesAttributes:
+            enabled: true
+        resources:
+          requests: { cpu: 100m, memory: 192Mi }
+          limits: { memory: 512Mi }
+        # Só OTLP: desliga as portas Jaeger/Zipkin que o chart abre por padrão.
+        ports:
+          jaeger-compact: { enabled: false }
+          jaeger-thrift: { enabled: false }
+          jaeger-grpc: { enabled: false }
+          zipkin: { enabled: false }
+        config:
+          receivers:
+            jaeger: null
+            zipkin: null
+          connectors:
+            # Gera métricas RED a partir dos spans de servidor. É a fonte do painel
+            # "requisições/s" e do futuro alerta de 5xx do auth-service.
+            spanmetrics:
+              metrics_flush_interval: 15s
+              histogram:
+                explicit:
+                  buckets: [5ms, 10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2.5s, 5s]
+              dimensions:
+                - name: http.request.method
+                - name: http.response.status_code
+                - name: http.route
+          exporters:
+            prometheusremotewrite:
+              endpoint: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090/api/v1/write
+              resource_to_telemetry_conversion:
+                enabled: true # service.name vira o label service_name
+            otlphttp/loki:
+              endpoint: http://loki.monitoring.svc.cluster.local:3100/otlp
+            debug:
+              verbosity: basic
+          service:
+            pipelines:
+              traces:
+                receivers: [otlp]
+                processors: [memory_limiter, k8sattributes, batch]
+                # Etapa APM: adicionar aqui o exporter do Datadog/New Relic.
+                exporters: [spanmetrics, debug]
+              metrics:
+                receivers: [otlp, spanmetrics]
+                processors: [memory_limiter, k8sattributes, batch]
+                exporters: [prometheusremotewrite]
+              logs:
+                receivers: [otlp]
+                processors: [memory_limiter, k8sattributes, batch]
+                exporters: [otlphttp/loki]
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

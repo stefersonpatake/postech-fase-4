@@ -1,0 +1,57 @@
+# OTel Collector "agent": DaemonSet, um por nó. Lê os logs de todos os
+# containers (/var/log/pods), enriquece com metadados do Kubernetes e envia
+# ao Loki via OTLP. Substitui o Promtail/Alloy.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: otel-collector-agent
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  source:
+    repoURL: https://open-telemetry.github.io/opentelemetry-helm-charts
+    chart: opentelemetry-collector
+    # SUPOSIÇÃO: conferir a última com
+    # "helm search repo open-telemetry/opentelemetry-collector".
+    targetRevision: 0.148.0
+    helm:
+      valuesObject:
+        mode: daemonset
+        image:
+          # Distribuição contrib: traz filelog, k8sattributes e os exporters usados.
+          repository: otel/opentelemetry-collector-contrib
+        presets:
+          logsCollection:
+            enabled: true
+            includeCollectorLogs: false
+          kubernetesAttributes:
+            enabled: true
+        resources:
+          requests: { cpu: 50m, memory: 128Mi }
+          limits: { memory: 256Mi }
+        config:
+          exporters:
+            otlphttp/loki:
+              endpoint: http://loki.monitoring.svc.cluster.local:3100/otlp
+          service:
+            pipelines:
+              logs:
+                receivers: [filelog]
+                processors: [memory_limiter, k8sattributes, batch]
+                exporters: [otlphttp/loki]
+              # Métricas e traces das aplicações vão para o gateway.
+              metrics: null
+              traces: null
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

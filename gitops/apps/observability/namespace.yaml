@@ -1,0 +1,6 @@
+# Namespace único da stack de observabilidade. Criado aqui (e não só pelo
+# CreateNamespace das Applications) porque o ConfigMap do dashboard mora nele.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
