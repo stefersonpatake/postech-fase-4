@@ -43,3 +43,35 @@ kubectl -n monitoring port-forward svc/kube-prometheus-stack-grafana 3000:80
 - Logs: volume por namespace e painel de logs com busca, refresh de 10 s.
 
 Os painéis de req/s, 5xx e p95 ficam vazios até os serviços estarem instrumentados com OpenTelemetry.
+
+## Alertas e self-healing
+
+`alerting/togglemaster-alerting.yaml` vira um ConfigMap com o label `grafana_alert=1`,
+carregado pelo sidecar do Grafana: regra "Taxa de 5xx alta", contact point
+`togglemaster-incidentes` (PagerDuty + Discord + webhook para o GitHub) e a política
+de notificação. Runbook em [`runbooks/5xx.md`](../../../runbooks/5xx.md).
+
+## Credenciais de serviços externos
+
+O Terraform cria os segredos com valores provisórios (`PENDENTE`). Para ligar cada
+integração, grave o valor real e reinicie o pod que o usa:
+
+```bash
+# New Relic (chave do tipo INGEST - LICENSE)
+aws secretsmanager put-secret-value --secret-id togglemaster/newrelic \
+  --secret-string '{"license_key":"<license key>"}'
+kubectl -n monitoring rollout restart deploy/otel-collector-gateway-opentelemetry-collector
+
+# PagerDuty (Integration Key de um serviço com integração "Events API v2"),
+# Discord (URL do webhook do canal) e GitHub (token fine-grained só deste
+# repositório, permissão Contents: read and write, usado no repository_dispatch)
+aws secretsmanager put-secret-value --secret-id togglemaster/alerting --secret-string \
+  '{"PAGERDUTY_INTEGRATION_KEY":"<chave>","DISCORD_WEBHOOK_URL":"<url>","GITHUB_DISPATCH_TOKEN":"<token>"}'
+kubectl -n monitoring rollout restart deploy/kube-prometheus-stack-grafana
+
+# Aviso do resultado do self-healing no Discord (GitHub Actions)
+gh secret set DISCORD_WEBHOOK_URL
+```
+
+O External Secrets atualiza o Secret do Kubernetes em até 5 minutos; o restart faz o
+pod ler o valor novo.

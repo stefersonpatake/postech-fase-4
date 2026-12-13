@@ -21,9 +21,9 @@ Legenda: ✅ pronto no repositório · 🚧 em andamento · ⏳ a fazer
 | **2. OTel Collector** como peça central de métricas, logs e traces | Agent (DaemonSet: logs dos pods → Loki) e gateway (Deployment: OTLP dos serviços → Prometheus, Loki e APM) | [`applications/otel-collector-*.yaml`](gitops/apps/observability/applications/) | ✅ (falta validar no cluster) |
 | **3. Instrumentação** dos 5 serviços com bibliotecas OpenTelemetry | Go: SDK + `otelhttp` + `otelsql` e spans manuais de Redis/SQS; Python: SDK + instrumentação de Flask, requests, psycopg2 e botocore. O traceparent atravessa HTTP e a fila SQS (evaluation → analytics) | `telemetry.go`/`telemetry.py` de cada serviço | 🚧 (código pronto, falta validar no cluster) |
 | **3. APM (New Relic)**: trace distribuído do `evaluation-service` e service map dos 5 serviços | Gateway OTel exporta os traces por OTLP nativo para o New Relic; license key via External Secrets | [`otel-collector-gateway.yaml`](gitops/apps/observability/applications/otel-collector-gateway.yaml) | 🚧 (falta a license key) |
-| **4. Alerta inteligente** (ex.: 5xx do `auth-service` > 5%) | Regra no Grafana sobre as métricas de spans (spanmetrics) | GitOps | ⏳ |
-| **4. Incidente** no PagerDuty e **ChatOps** no Discord | Contact points do Grafana | GitOps | ⏳ |
-| **4. Self-healing** | Webhook do alerta → GitHub Action → `kubectl rollout restart` | `.github/workflows/` | ⏳ |
+| **4. Alerta inteligente** (ex.: 5xx do `auth-service` > 5%) | Regra "Taxa de 5xx alta" no Grafana: fração de spans de servidor com 5xx > 5% por 1 min, por serviço (vale para os 5) | [`alerting/togglemaster-alerting.yaml`](gitops/apps/observability/alerting/togglemaster-alerting.yaml) | 🚧 (testado num Grafana local, falta o cluster) |
+| **4. Incidente** no PagerDuty e **ChatOps** no Discord | Contact point `togglemaster-incidentes` com PagerDuty e Discord (mensagem com serviço, valor, início e runbook); credenciais via Secrets Manager + External Secrets | mesmo arquivo | 🚧 (faltam as contas e as chaves) |
+| **4. Self-healing** | O mesmo contact point chama a API do GitHub (`repository_dispatch`); o workflow valida o serviço, faz `kubectl rollout restart`, espera o rollout e avisa no Discord | [`self-healing.yml`](.github/workflows/self-healing.yml), [`runbooks/5xx.md`](runbooks/5xx.md) | 🚧 (falta o token do GitHub) |
 
 Mudanças na base herdada da fase 3:
 - Node group de **3 para 4 nós** t3.medium (máx. 5): a stack de observabilidade soma ~13 pods e a

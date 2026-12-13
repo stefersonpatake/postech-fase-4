@@ -1,9 +1,12 @@
 # License key de ingestão do New Relic (APM), lida do AWS Secrets Manager pelo
 # External Secrets Operator, como os segredos dos serviços. Nada sensível no Git.
 #
-# Criar uma vez, fora do Terraform (o valor vem da conta New Relic):
-#   aws secretsmanager create-secret --name togglemaster/newrelic \
-#     --secret-string '{"license_key":"<INGEST - LICENSE do New Relic>"}'
+# O segredo togglemaster/newrelic é criado pelo Terraform (terraform/infra/
+# secrets.tf) com valor provisório. Gravar a chave real (conta New Relic, chave
+# do tipo INGEST - LICENSE) e reiniciar o gateway:
+#   aws secretsmanager put-secret-value --secret-id togglemaster/newrelic \
+#     --secret-string '{"license_key":"<INGEST - LICENSE>"}'
+#   kubectl -n monitoring rollout restart deploy/otel-collector-gateway-opentelemetry-collector
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:

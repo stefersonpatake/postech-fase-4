@@ -76,3 +76,35 @@ module "secret_evaluation_api_key" {
     SERVICE_API_KEY = "PENDENTE"
   }
 }
+
+# ─── Fase 4: observabilidade ────────────────────────────────
+# Credenciais de serviços externos (New Relic, PagerDuty, Discord, GitHub). O
+# Terraform cria com valores provisórios, para os pods subirem desde o primeiro
+# apply; os valores reais são gravados depois com `aws secretsmanager
+# put-secret-value` (ver gitops/apps/observability/README.md) e não são
+# sobrescritos em applies futuros.
+
+module "secret_newrelic" {
+  source = "../modules/secrets"
+
+  name                 = "${var.project}/newrelic"
+  description          = "License key de ingestão do New Relic (OTel Collector gateway)"
+  ignore_value_changes = true
+  values = {
+    license_key = "PENDENTE"
+  }
+}
+
+module "secret_alerting" {
+  source = "../modules/secrets"
+
+  name                 = "${var.project}/alerting"
+  description          = "Contact points do Grafana: PagerDuty, Discord e token do GitHub (self-healing)"
+  ignore_value_changes = true
+  values = {
+    PAGERDUTY_INTEGRATION_KEY = "PENDENTE"
+    # O Grafana valida o formato da URL ao carregar o contact point.
+    DISCORD_WEBHOOK_URL   = "https://discord.com/api/webhooks/0/PENDENTE"
+    GITHUB_DISPATCH_TOKEN = "PENDENTE"
+  }
+}

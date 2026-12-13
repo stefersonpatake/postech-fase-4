@@ -58,7 +58,20 @@ spec:
           resources:
             requests: { cpu: 50m, memory: 192Mi }
             limits: { memory: 384Mi }
+          # Credenciais dos contact points (PagerDuty, Discord, GitHub) como
+          # variáveis de ambiente; o arquivo de alerting usa $__env{...}.
+          # Sem optional: o Grafana falha ao provisionar contact points com
+          # valores vazios, então é melhor esperar o Secret existir.
+          envFromSecrets:
+            - name: grafana-alerting
           sidecar:
+            # Regras, contact points e políticas de alerta vêm de ConfigMaps
+            # com o label grafana_alert=1 (alerting/togglemaster-alerting.yaml).
+            alerts:
+              enabled: true
+              label: grafana_alert
+              labelValue: "1"
+              searchNamespace: ALL
             dashboards:
               enabled: true
               label: grafana_dashboard

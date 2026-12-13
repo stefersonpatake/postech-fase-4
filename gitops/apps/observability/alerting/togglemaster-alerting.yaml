@@ -1,0 +1,135 @@
+# Alertas da fase 4 (provisionamento de alerting do Grafana, carregado pelo
+# sidecar via ConfigMap com o label grafana_alert=1).
+#
+# Fluxo: regra "Taxa de 5xx alta" (Prometheus/spanmetrics) -> política de
+# notificação -> contact point "togglemaster-incidentes", que dispara em paralelo:
+#   - PagerDuty: abre o incidente;
+#   - Discord: notificação detalhada (ChatOps);
+#   - Webhook para a API do GitHub (repository_dispatch): aciona o workflow
+#     self-healing.yml, que faz kubectl rollout restart do serviço afetado.
+#
+# Os segredos (chave do PagerDuty, webhook do Discord, token do GitHub) chegam
+# como variáveis de ambiente do Grafana, vindas do Secret grafana-alerting
+# (ExternalSecret alerting-external-secret.yaml). Nada sensível no Git.
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: togglemaster-incidentes
+    receivers:
+      - uid: tm-pagerduty
+        type: pagerduty
+        settings:
+          integrationKey: $__env{PAGERDUTY_INTEGRATION_KEY}
+          severity: critical
+          class: togglemaster
+          component: '{{ .CommonLabels.service_name }}'
+          summary: '[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }} - {{ .CommonLabels.service_name }}'
+      - uid: tm-discord
+        type: discord
+        settings:
+          url: $__env{DISCORD_WEBHOOK_URL}
+          use_discord_username: false
+          title: '{{ template "togglemaster.titulo" . }}'
+          message: '{{ template "togglemaster.mensagem" . }}'
+      - uid: tm-self-healing
+        type: webhook
+        settings:
+          url: https://api.github.com/repos/stefersonpatake/postech-fase-4/dispatches
+          httpMethod: POST
+          authorization_scheme: Bearer
+          authorization_credentials: $__env{GITHUB_DISPATCH_TOKEN}
+          # A API do GitHub exige {"event_type": ..., "client_payload": {...}}:
+          # o payload padrão do Grafana é trocado por este template.
+          payload:
+            template: '{{ template "togglemaster.github_dispatch" . }}'
+
+templates:
+  - orgId: 1
+    name: togglemaster
+    template: |
+      {{ define "togglemaster.titulo" -}}
+      {{ if eq .Status "firing" }}🔥 ALERTA{{ else }}✅ RESOLVIDO{{ end }}: {{ .CommonLabels.alertname }} em {{ .CommonLabels.service_name }}
+      {{- end }}
+
+      {{ define "togglemaster.mensagem" -}}
+      {{ range .Alerts -}}
+      **Serviço:** {{ .Labels.service_name }} (namespace {{ .Labels.k8s_namespace_name }})
+      **Severidade:** {{ .Labels.severity }}
+      **Valor:** {{ .Annotations.valor }}
+      **Resumo:** {{ .Annotations.summary }}
+      **Início:** {{ .StartsAt.Format "02/01/2006 15:04:05 MST" }}
+      {{ if eq $.Status "firing" }}**Self-healing:** rollout restart de deployment/{{ .Labels.service_name }} disparado via GitHub Actions.{{ end }}
+      **Runbook:** {{ .Annotations.runbook_url }}
+      {{ end -}}
+      {{- end }}
+
+      {{ define "togglemaster.github_dispatch" -}}
+      {{- $alert := index .Alerts 0 -}}
+      {{- coll.Dict
+            "event_type" "self-healing"
+            "client_payload" (coll.Dict
+              "status" .Status
+              "alertname" .CommonLabels.alertname
+              "service" $alert.Labels.service_name
+              "namespace" $alert.Labels.k8s_namespace_name
+              "value" $alert.Annotations.valor
+              "starts_at" ($alert.StartsAt.Format "2006-01-02T15:04:05Z07:00"))
+          | data.ToJSON -}}
+      {{- end }}
+
+policies:
+  - orgId: 1
+    receiver: togglemaster-incidentes
+    group_by: [alertname, service_name]
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 1h
+
+groups:
+  - orgId: 1
+    name: togglemaster-slo
+    folder: ToggleMaster
+    interval: 30s
+    rules:
+      - uid: tm-5xx-rate
+        title: Taxa de 5xx alta
+        condition: C
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+          team: togglemaster
+        annotations:
+          summary: Mais de 5% das requisições de {{ $labels.service_name }} retornaram 5xx no último minuto.
+          valor: '{{ humanizePercentage $values.B.Value }} de erros 5xx'
+          runbook_url: https://github.com/stefersonpatake/postech-fase-4/blob/main/runbooks/5xx.md
+        data:
+          # A: fração de spans de servidor com status 5xx, por serviço.
+          # Vale para os 5 serviços (ex.: 5xx do auth-service > 5%).
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 300, to: 0 }
+            model:
+              refId: A
+              instant: true
+              expr: |
+                sum by (service_name, k8s_namespace_name) (rate(traces_span_metrics_calls_total{span_kind="SPAN_KIND_SERVER", http_response_status_code=~"5.."}[1m]))
+                /
+                sum by (service_name, k8s_namespace_name) (rate(traces_span_metrics_calls_total{span_kind="SPAN_KIND_SERVER"}[1m]))
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: { type: gt, params: [0.05] }

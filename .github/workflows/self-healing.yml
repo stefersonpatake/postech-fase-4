@@ -1,0 +1,111 @@
+name: self-healing
+
+# Runbook automation (fase 4). Quando a regra "Taxa de 5xx alta" do Grafana
+# dispara, o contact point "togglemaster-incidentes" chama a API do GitHub
+# (repository_dispatch, event_type "self-healing") com o serviço afetado.
+# Este workflow faz o rollout restart do Deployment e confere se ele voltou.
+#
+# Também pode ser disparado à mão (workflow_dispatch) para testes e para a demo.
+
+on:
+  repository_dispatch:
+    types: [self-healing]
+  workflow_dispatch:
+    inputs:
+      service:
+        description: "Serviço a reiniciar"
+        required: true
+        type: choice
+        options: [auth-service, flag-service, targeting-service, evaluation-service, analytics-service]
+
+# Um restart por serviço de cada vez; alertas repetidos do mesmo serviço esperam.
+concurrency:
+  group: self-healing-${{ github.event.client_payload.service || inputs.service }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CLUSTER_NAME: togglemaster-eks
+
+jobs:
+  restart:
+    name: Rollout restart
+    runs-on: ubuntu-latest
+    # Notificação de "resolved" também chega aqui: só age em alerta disparando.
+    if: github.event_name == 'workflow_dispatch' || github.event.client_payload.status == 'firing'
+    timeout-minutes: 10
+    steps:
+      - name: Validar o alvo
+        id: alvo
+        # Os valores vêm do payload do alerta: passam por variável de ambiente
+        # (nunca interpolados direto no shell) e precisam estar na lista abaixo.
+        env:
+          SERVICE: ${{ github.event.client_payload.service || inputs.service }}
+          ALERT: ${{ github.event.client_payload.alertname || 'disparo manual' }}
+          VALUE: ${{ github.event.client_payload.value || '-' }}
+        run: |
+          case "$SERVICE" in
+            auth-service)       NS=auth ;;
+            flag-service)       NS=flags ;;
+            targeting-service)  NS=targeting ;;
+            evaluation-service) NS=evaluation ;;
+            analytics-service)  NS=analytics ;;
+            *) echo "::error::Serviço fora da lista permitida: '$SERVICE'"; exit 1 ;;
+          esac
+          echo "service=$SERVICE" >> "$GITHUB_OUTPUT"
+          echo "namespace=$NS" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Self-healing: $SERVICE"
+            echo "- Alerta: $ALERT"
+            echo "- Valor: $VALUE"
+            echo "- Ação: \`kubectl -n $NS rollout restart deployment/$SERVICE\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Credenciais AWS
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: kubeconfig do EKS
+        run: aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "${{ vars.AWS_REGION }}"
+
+      - name: Estado antes
+        env:
+          NS: ${{ steps.alvo.outputs.namespace }}
+          SERVICE: ${{ steps.alvo.outputs.service }}
+        run: kubectl -n "$NS" get deployment "$SERVICE" -o wide && kubectl -n "$NS" get pods -l app="$SERVICE"
+
+      - name: Rollout restart
+        env:
+          NS: ${{ steps.alvo.outputs.namespace }}
+          SERVICE: ${{ steps.alvo.outputs.service }}
+        run: |
+          kubectl -n "$NS" rollout restart deployment/"$SERVICE"
+          kubectl -n "$NS" rollout status deployment/"$SERVICE" --timeout=5m
+
+      - name: Estado depois
+        if: always()
+        env:
+          NS: ${{ steps.alvo.outputs.namespace }}
+          SERVICE: ${{ steps.alvo.outputs.service }}
+        run: |
+          kubectl -n "$NS" get pods -l app="$SERVICE" -o wide | tee pods.txt
+          { echo '```'; cat pods.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Avisar no Discord
+        if: always()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          SERVICE: ${{ steps.alvo.outputs.service }}
+          RESULT: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$DISCORD_WEBHOOK_URL" ]; then echo "DISCORD_WEBHOOK_URL não configurado; pulando."; exit 0; fi
+          if [ "$RESULT" = "success" ]; then EMOJI="🩹"; TXT="concluído: pods novos prontos"; else EMOJI="⚠️"; TXT="FALHOU, verificar manualmente"; fi
+          jq -n --arg c "$EMOJI **Self-healing** \`$SERVICE\`: rollout restart $TXT. Execução: $RUN_URL" '{content: $c}' \
+            | curl -sS -X POST -H 'Content-Type: application/json' -d @- "$DISCORD_WEBHOOK_URL"

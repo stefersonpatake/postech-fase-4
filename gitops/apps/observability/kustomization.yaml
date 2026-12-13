@@ -15,14 +15,15 @@ labels:
 resources:
   - namespace.yaml
   - newrelic-license.yaml
+  - alerting-external-secret.yaml
   - applications/kube-prometheus-stack.yaml
   - applications/loki.yaml
   - applications/otel-collector-agent.yaml
   - applications/otel-collector-gateway.yaml
 
-# Dashboard como ConfigMap: o sidecar do Grafana carrega todo ConfigMap com o
-# label grafana_dashboard=1. Editar o JSON no Git = dashboard atualizado.
 configMapGenerator:
+  # Dashboard como ConfigMap: o sidecar do Grafana carrega todo ConfigMap com o
+  # label grafana_dashboard=1. Editar o JSON no Git = dashboard atualizado.
   - name: togglemaster-dashboard
     namespace: monitoring
     files:
@@ -33,3 +34,13 @@ configMapGenerator:
         grafana_dashboard: "1"
       annotations:
         grafana_folder: ToggleMaster
+  # Alertas (regra de 5xx, contact points PagerDuty/Discord/self-healing e
+  # política de notificação), carregados pelo sidecar de alerts do Grafana.
+  - name: togglemaster-alerting
+    namespace: monitoring
+    files:
+      - alerting/togglemaster-alerting.yaml
+    options:
+      disableNameSuffixHash: true
+      labels:
+        grafana_alert: "1"
