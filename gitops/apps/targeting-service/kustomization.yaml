@@ -31,5 +31,5 @@ configMapGenerator:
 # A tag abaixo é atualizada pelo pipeline de CI a cada build (não editar à mão).
 images:
   - name: targeting-service
-    newName: 583383233548.dkr.ecr.us-east-1.amazonaws.com/togglemaster/targeting-service
+    newName: 614246529551.dkr.ecr.us-east-1.amazonaws.com/togglemaster/targeting-service
     newTag: v1.0.0-e7b2f08

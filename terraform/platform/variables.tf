@@ -13,7 +13,7 @@ variable "project" {
 variable "state_bucket" {
   description = "Bucket do state remoto (para ler os outputs da camada infra)"
   type        = string
-  default     = "togglemaster-tfstate-583383233548"
+  default     = "togglemaster-tfstate-614246529551"
 }
 
 # Versões dos charts fixadas: upgrades são uma mudança explícita no código.

@@ -21,7 +21,7 @@ configMapGenerator:
     literals:
       - PORT=8005
       - AWS_REGION=us-east-1
-      - AWS_SQS_URL=https://sqs.us-east-1.amazonaws.com/583383233548/togglemaster-events
+      - AWS_SQS_URL=https://sqs.us-east-1.amazonaws.com/614246529551/togglemaster-events
       - AWS_DYNAMODB_TABLE=ToggleMasterAnalytics
       # OpenTelemetry (fase 4): para onde o SDK envia traces e métricas
       - OTEL_SERVICE_NAME=analytics-service
@@ -31,5 +31,5 @@ configMapGenerator:
 # A tag abaixo é atualizada pelo pipeline de CI a cada build (não editar à mão).
 images:
   - name: analytics-service
-    newName: 583383233548.dkr.ecr.us-east-1.amazonaws.com/togglemaster/analytics-service
+    newName: 614246529551.dkr.ecr.us-east-1.amazonaws.com/togglemaster/analytics-service
     newTag: v1.0.0-e7b2f08
