@@ -31,4 +31,4 @@ configMapGenerator:
 images:
   - name: flag-service
     newName: 614246529551.dkr.ecr.us-east-1.amazonaws.com/togglemaster/flag-service
-    newTag: v1.0.0-e7b2f08
+    newTag: v1.0.0-b6f2a73
