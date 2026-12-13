@@ -30,4 +30,4 @@ configMapGenerator:
 images:
   - name: auth-service
     newName: 614246529551.dkr.ecr.us-east-1.amazonaws.com/togglemaster/auth-service
-    newTag: v1.0.0-4960d50
+    newTag: v1.0.0-8d499bc
