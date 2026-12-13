@@ -23,6 +23,10 @@ configMapGenerator:
       - AWS_REGION=us-east-1
       - AWS_SQS_URL=https://sqs.us-east-1.amazonaws.com/583383233548/togglemaster-events
       - AWS_DYNAMODB_TABLE=ToggleMasterAnalytics
+      # OpenTelemetry (fase 4): para onde o SDK envia traces e métricas
+      - OTEL_SERVICE_NAME=analytics-service
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector-gateway-opentelemetry-collector.monitoring.svc.cluster.local:4317
+      - OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=lab,service.version=fase4
 
 # A tag abaixo é atualizada pelo pipeline de CI a cada build (não editar à mão).
 images:

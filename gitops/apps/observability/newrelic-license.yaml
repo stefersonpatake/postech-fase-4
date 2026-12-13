@@ -1,0 +1,22 @@
+# License key de ingestão do New Relic (APM), lida do AWS Secrets Manager pelo
+# External Secrets Operator, como os segredos dos serviços. Nada sensível no Git.
+#
+# Criar uma vez, fora do Terraform (o valor vem da conta New Relic):
+#   aws secretsmanager create-secret --name togglemaster/newrelic \
+#     --secret-string '{"license_key":"<INGEST - LICENSE do New Relic>"}'
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: newrelic-license
+  namespace: monitoring
+spec:
+  refreshInterval: 5m
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: aws-secrets-manager
+  target:
+    name: newrelic-license
+    creationPolicy: Owner
+  dataFrom:
+    - extract:
+        key: togglemaster/newrelic

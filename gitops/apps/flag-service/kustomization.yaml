@@ -22,6 +22,10 @@ configMapGenerator:
       - PORT=8002
       - AWS_REGION=us-east-1
       - AUTH_SERVICE_URL=http://auth-service.auth.svc.cluster.local:8001
+      # OpenTelemetry (fase 4): para onde o SDK envia traces e métricas
+      - OTEL_SERVICE_NAME=flag-service
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector-gateway-opentelemetry-collector.monitoring.svc.cluster.local:4317
+      - OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=lab,service.version=fase4
 
 # A tag abaixo é atualizada pelo pipeline de CI a cada build (não editar à mão).
 images:

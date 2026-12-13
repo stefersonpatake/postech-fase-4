@@ -18,24 +18,25 @@ Legenda: ✅ pronto no repositório · 🚧 em andamento · ⏳ a fazer
 |---|---|---|---|
 | **1. Prometheus, Loki e Grafana** via Helm no GitOps | Applications ArgoCD (app-of-apps) no namespace `monitoring` | [`gitops/apps/observability/`](gitops/apps/observability/) | ✅ (falta validar no cluster) |
 | **1. Dashboard customizado**: recursos do cluster, taxa de requisições, logs em tempo real | Dashboard "ToggleMaster: visão geral", versionado como ConfigMap | [`dashboards/togglemaster-overview.json`](gitops/apps/observability/dashboards/togglemaster-overview.json) | ✅ (req/s depende do item 3) |
-| **2. OTel Collector** como peça central de métricas, logs e traces | Agent (DaemonSet: logs dos pods → Loki) e gateway (Deployment: OTLP dos serviços → Prometheus, Loki e APM) | [`applications/otel-collector-*.yaml`](gitops/apps/observability/applications/) | ✅ (exporter do APM no item 3) |
-| **3. Instrumentação** dos 5 serviços com bibliotecas OpenTelemetry | Go: SDK + `otelhttp`; Python: `opentelemetry-instrument` (Flask, requests, psycopg2, redis, boto3) | código de cada serviço | ⏳ |
-| **3. APM**: trace distribuído do `evaluation-service` e service map dos 5 serviços | Gateway OTel exporta os traces para o APM | `otel-collector-gateway.yaml` | ⏳ |
+| **2. OTel Collector** como peça central de métricas, logs e traces | Agent (DaemonSet: logs dos pods → Loki) e gateway (Deployment: OTLP dos serviços → Prometheus, Loki e APM) | [`applications/otel-collector-*.yaml`](gitops/apps/observability/applications/) | ✅ (falta validar no cluster) |
+| **3. Instrumentação** dos 5 serviços com bibliotecas OpenTelemetry | Go: SDK + `otelhttp` + `otelsql` e spans manuais de Redis/SQS; Python: SDK + instrumentação de Flask, requests, psycopg2 e botocore. O traceparent atravessa HTTP e a fila SQS (evaluation → analytics) | `telemetry.go`/`telemetry.py` de cada serviço | 🚧 (código pronto, falta validar no cluster) |
+| **3. APM (New Relic)**: trace distribuído do `evaluation-service` e service map dos 5 serviços | Gateway OTel exporta os traces por OTLP nativo para o New Relic; license key via External Secrets | [`otel-collector-gateway.yaml`](gitops/apps/observability/applications/otel-collector-gateway.yaml) | 🚧 (falta a license key) |
 | **4. Alerta inteligente** (ex.: 5xx do `auth-service` > 5%) | Regra no Grafana sobre as métricas de spans (spanmetrics) | GitOps | ⏳ |
-| **4. Incidente** no PagerDuty/OpsGenie e **ChatOps** (Slack/Discord/Teams) | Contact points do Grafana | GitOps | ⏳ |
+| **4. Incidente** no PagerDuty e **ChatOps** no Discord | Contact points do Grafana | GitOps | ⏳ |
 | **4. Self-healing** | Webhook do alerta → GitHub Action → `kubectl rollout restart` | `.github/workflows/` | ⏳ |
 
 Mudanças na base herdada da fase 3:
 - Node group de **3 para 4 nós** t3.medium (máx. 5): a stack de observabilidade soma ~13 pods e a
   t3.medium aceita 17 pods por nó.
 - ArgoCD, SonarCloud e o script de sincronização do GitHub apontam para este repositório.
+- Go 1.25 → 1.26 (Dockerfiles e CI): as bibliotecas atuais do OpenTelemetry exigem Go 1.26.
 
 ## Observabilidade (fase 4)
 
 ```
                        ┌──────────────── namespace monitoring ────────────────┐
  5 serviços ──OTLP──►  │ otel-collector-gateway ─┬─ traces ─► spanmetrics ─► Prometheus
- (SDK OpenTelemetry)   │                         ├─ traces ─────────────────► APM
+ (SDK OpenTelemetry)   │                         ├─ traces ─────────────────► New Relic (APM)
                        │                         ├─ métricas ───────────────► Prometheus
                        │                         └─ logs ───────────────────► Loki
  stdout dos pods ───►  │ otel-collector-agent (DaemonSet) ─── logs ─────────► Loki
@@ -43,7 +44,7 @@ Mudanças na base herdada da fase 3:
  kube-state-metrics ─► │ ──────────────────── scrape ───────────────────────► Prometheus
                        └──────────────────────────────────────────────────────┘
  Grafana lê Prometheus + Loki: dashboard e regra de alerta.
- Alerta ─► PagerDuty/OpsGenie · Slack/Discord · webhook ─► GitHub Action ─► kubectl rollout restart
+ Alerta ─► PagerDuty · Discord · webhook ─► GitHub Action ─► kubectl rollout restart
 ```
 
 Acesso ao Grafana:
@@ -177,4 +178,7 @@ Desenvolvimento local, sem AWS: `docker compose up --build`.
 | Entrada | Um único ALB para os 5 serviços, com roteamento e reescrita por caminho |
 | Observabilidade no GitOps (fase 4) | A pasta `gitops/apps/observability/` é pega pelo mesmo ApplicationSet e cria as Applications Helm (app-of-apps); nada muda no Terraform |
 | OTel Collector (fase 4) | Agent em DaemonSet para logs e gateway com 1 réplica para OTLP; 1 réplica para o spanmetrics não duplicar séries |
+| APM (fase 4) | New Relic: recebe OTLP nativo, então o Collector continua 100% OpenTelemetry (trocar de APM é trocar um exporter); conta gratuita sem prazo |
+| Incidentes e ChatOps (fase 4) | PagerDuty (a Atlassian encerrou a venda do OpsGenie e vai descontinuá-lo) e Discord (webhook gratuito) |
+| Propagação do trace (fase 4) | W3C Trace Context em todos os serviços; na fila SQS o traceparent vai nos atributos da mensagem e o analytics-service continua o trace |
 | Armazenamento (fase 4) | Sem EBS CSI driver no cluster: Prometheus e Loki em emptyDir, retenção de 3 dias (ambiente de demonstração) |

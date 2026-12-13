@@ -1,7 +1,7 @@
 # OTel Collector "gateway": Deployment com 1 réplica. Ponto único OTLP para as
 # aplicações instrumentadas (OTEL_EXPORTER_OTLP_ENDPOINT=
 # http://otel-collector-gateway-opentelemetry-collector.monitoring:4317).
-#   traces  -> spanmetrics (taxa/erros/latência por serviço) [+ APM na próxima etapa]
+#   traces  -> spanmetrics (taxa/erros/latência por serviço) e New Relic (APM)
 #   metrics -> Prometheus (remote write)
 #   logs    -> Loki (OTLP)
 # Uma réplica só de propósito: o spanmetrics precisa ver todos os spans de um
@@ -36,6 +36,15 @@ spec:
         resources:
           requests: { cpu: 100m, memory: 192Mi }
           limits: { memory: 512Mi }
+        # License key do New Relic (ExternalSecret newrelic-license.yaml).
+        # optional: sem o segredo o Collector sobe igual; só o envio ao APM falha.
+        extraEnvs:
+          - name: NEW_RELIC_LICENSE_KEY
+            valueFrom:
+              secretKeyRef:
+                name: newrelic-license
+                key: license_key
+                optional: true
         # Só OTLP: desliga as portas Jaeger/Zipkin que o chart abre por padrão.
         ports:
           jaeger-compact: { enabled: false }
@@ -65,6 +74,13 @@ spec:
                 enabled: true # service.name vira o label service_name
             otlphttp/loki:
               endpoint: http://loki.monitoring.svc.cluster.local:3100/otlp
+            # New Relic recebe OTLP nativo: nenhum exporter proprietário.
+            # Conta na região US; para conta EU use https://otlp.eu01.nr-data.net
+            otlphttp/newrelic:
+              endpoint: https://otlp.nr-data.net
+              headers:
+                api-key: ${env:NEW_RELIC_LICENSE_KEY}
+              compression: gzip
             debug:
               verbosity: basic
           service:
@@ -72,8 +88,7 @@ spec:
               traces:
                 receivers: [otlp]
                 processors: [memory_limiter, k8sattributes, batch]
-                # Etapa APM: adicionar aqui o exporter do Datadog/New Relic.
-                exporters: [spanmetrics, debug]
+                exporters: [spanmetrics, otlphttp/newrelic]
               metrics:
                 receivers: [otlp, spanmetrics]
                 processors: [memory_limiter, k8sattributes, batch]

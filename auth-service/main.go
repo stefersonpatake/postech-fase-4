@@ -1,13 +1,16 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"log"
 	"net/http"
 	"os"
 
 	_ "github.com/jackc/pgx/v4/stdlib"
+	"github.com/XSAM/otelsql"
 	"github.com/joho/godotenv"
+	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 )
 
 // App struct (para injeção de dependência)
@@ -19,6 +22,11 @@ type App struct {
 func main() {
 	// Carrega o .env para desenvolvimento local. Em produção, isso não fará nada.
 	_ = godotenv.Load()
+
+	shutdownTelemetry, err := initTelemetry(context.Background())
+	if err != nil {
+		log.Fatalf("Não foi possível iniciar a telemetria: %v", err)
+	}
 
 	// --- Configuração ---
 	port := os.Getenv("PORT")
@@ -60,14 +68,14 @@ func main() {
 	mux.Handle("/admin/keys", app.masterKeyAuthMiddleware(http.HandlerFunc(app.createKeyHandler)))
 
 	log.Printf("Serviço de Autenticação (Go) rodando na porta %s", port)
-	if err := http.ListenAndServe(":"+port, mux); err != nil {
-		log.Fatal(err)
-	}
+	serve(":"+port, mux, shutdownTelemetry)
 }
 
 // connectDB inicializa e testa a conexão com o PostgreSQL
 func connectDB(databaseURL string) (*sql.DB, error) {
-	db, err := sql.Open("pgx", databaseURL)
+	// otelsql cria um span por consulta: o PostgreSQL aparece no trace e no
+	// service map como dependência do auth-service.
+	db, err := otelsql.Open("pgx", databaseURL, otelsql.WithAttributes(semconv.DBSystemPostgreSQL))
 	if err != nil {
 		return nil, err
 	}

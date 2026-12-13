@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 env:
-  GO_VERSION: "1.25"
+  GO_VERSION: "1.26"
   TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.74.0
   GOSEC_VERSION: v2.29.0
 

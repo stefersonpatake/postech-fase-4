@@ -11,7 +11,7 @@ RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY app.py .
+COPY app.py telemetry.py ./
 
 # Processo sem privilégios de root dentro do container.
 RUN useradd --system --uid 10001 --no-create-home app

@@ -16,7 +16,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY entrypoint.sh .
 RUN chmod +x entrypoint.sh
 
-COPY app.py .
+COPY app.py telemetry.py ./
 COPY db/ ./db/
 
 # Processo sem privilégios de root dentro do container.

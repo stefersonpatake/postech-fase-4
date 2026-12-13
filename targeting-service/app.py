@@ -6,6 +6,7 @@ from psycopg2.extras import RealDictCursor, Json
 from psycopg2.pool import SimpleConnectionPool
 from flask import Flask, request, jsonify
 from dotenv import load_dotenv
+from telemetry import setup_telemetry, instrument_flask
 from functools import wraps
 import logging
 
@@ -14,9 +15,13 @@ logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
 
 # Carrega .env para desenvolvimento local
-load_dotenv() 
+load_dotenv()
+
+# OpenTelemetry antes de abrir conexões, para elas já nascerem instrumentadas.
+setup_telemetry()
 
 app = Flask(__name__)
+instrument_flask(app)
 
 # --- Configuração ---
 DATABASE_URL = os.getenv("DATABASE_URL")

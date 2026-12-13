@@ -8,7 +8,9 @@ import logging
 import boto3
 from botocore.exceptions import NoCredentialsError, ClientError
 from flask import Flask, jsonify
+from opentelemetry import propagate, trace
 from dotenv import load_dotenv
+from telemetry import setup_telemetry, instrument_flask
 
 # Configura o logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -16,6 +18,9 @@ log = logging.getLogger(__name__)
 
 # Carrega .env para desenvolvimento local
 load_dotenv()
+
+# OpenTelemetry antes de abrir conexões, para elas já nascerem instrumentadas.
+setup_telemetry()
 
 # --- Configuração ---
 AWS_REGION = os.getenv("AWS_REGION")
@@ -47,7 +52,33 @@ except Exception as e:
 
 # --- SQS Worker ---
 
+tracer = trace.get_tracer("analytics-service")
+
+
+def _trace_context(message):
+    """ Lê o traceparent que o evaluation-service colocou nos atributos da
+    mensagem: o consumo continua o mesmo trace distribuído. """
+    attrs = message.get('MessageAttributes') or {}
+    carrier = {k: v.get('StringValue', '') for k, v in attrs.items() if isinstance(v, dict)}
+    return propagate.extract(carrier)
+
+
 def process_message(message):
+    """ Processa uma única mensagem SQS dentro de um span de consumer """
+    with tracer.start_as_current_span(
+        "sqs process",
+        context=_trace_context(message),
+        kind=trace.SpanKind.CONSUMER,
+        attributes={
+            "messaging.system": "aws_sqs",
+            "messaging.operation": "process",
+            "messaging.message.id": message.get('MessageId', ''),
+        },
+    ):
+        _process_message(message)
+
+
+def _process_message(message):
     """ Processa uma única mensagem SQS e a insere no DynamoDB """
     try:
         log.info(f"Processando mensagem ID: {message['MessageId']}")
@@ -98,7 +129,8 @@ def sqs_worker_loop():
             response = sqs_client.receive_message(
                 QueueUrl=SQS_QUEUE_URL,
                 MaxNumberOfMessages=10,  # Processa em lotes de até 10
-                WaitTimeSeconds=20
+                WaitTimeSeconds=20,
+                MessageAttributeNames=['All']  # traz o traceparent (OpenTelemetry)
             )
             
             messages = response.get('Messages', [])
@@ -121,6 +153,7 @@ def sqs_worker_loop():
 # --- Servidor Flask (Apenas para Health Check) ---
 
 app = Flask(__name__)
+instrument_flask(app)
 
 @app.route('/health', methods=['GET'])
 def health():

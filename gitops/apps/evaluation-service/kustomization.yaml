@@ -26,6 +26,10 @@ configMapGenerator:
       - AUTH_SERVICE_URL=http://auth-service.auth.svc.cluster.local:8001
       - FLAG_SERVICE_URL=http://flag-service.flags.svc.cluster.local:8002
       - TARGETING_SERVICE_URL=http://targeting-service.targeting.svc.cluster.local:8003
+      # OpenTelemetry (fase 4): para onde o SDK envia traces e métricas
+      - OTEL_SERVICE_NAME=evaluation-service
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector-gateway-opentelemetry-collector.monitoring.svc.cluster.local:4317
+      - OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=lab,service.version=fase4
 
 # A tag abaixo é atualizada pelo pipeline de CI a cada build (não editar à mão).
 images:

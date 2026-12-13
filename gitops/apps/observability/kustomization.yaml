@@ -14,6 +14,7 @@ labels:
 
 resources:
   - namespace.yaml
+  - newrelic-license.yaml
   - applications/kube-prometheus-stack.yaml
   - applications/loki.yaml
   - applications/otel-collector-agent.yaml

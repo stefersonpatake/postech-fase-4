@@ -3,3 +3,8 @@ Werkzeug==2.2.2
 gunicorn==20.1.0
 python-dotenv==0.21.0
 boto3==1.26.50
+# OpenTelemetry (fase 4): SDK, exportador OTLP e instrumentação das bibliotecas
+opentelemetry-sdk==1.46.1
+opentelemetry-exporter-otlp-proto-grpc==1.46.1
+opentelemetry-instrumentation-flask==0.67b1
+opentelemetry-instrumentation-botocore==0.67b1
