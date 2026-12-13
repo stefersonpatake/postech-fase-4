@@ -67,6 +67,9 @@ func main() {
 	// Eles são protegidos pelo middleware de autenticação
 	mux.Handle("/admin/keys", app.masterKeyAuthMiddleware(http.HandlerFunc(app.createKeyHandler)))
 
+	// Modo de falha para a demonstração de alerta e self-healing (fase 4)
+	mux.Handle("/admin/chaos", app.masterKeyAuthMiddleware(http.HandlerFunc(app.chaosHandler)))
+
 	log.Printf("Serviço de Autenticação (Go) rodando na porta %s", port)
 	serve(":"+port, mux, shutdownTelemetry)
 }
